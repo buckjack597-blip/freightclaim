@@ -1,4 +1,5 @@
 import os
+import json
 import base64
 import re
 from google.auth.transport.requests import Request
@@ -6,16 +7,21 @@ from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 
-# This tells Google what we're allowed to access
-# We need to read Gmail and send emails
 SCOPES = ['https://www.googleapis.com/auth/gmail.modify']
 
 def get_gmail_service():
-    # This function connects us to Gmail
-    # The first time it runs it opens a browser to log in
-    # After that it saves your login so you don't have to do it again
-    creds = None
+    # Check if running on Render or locally
+    if os.environ.get('GOOGLE_CREDENTIALS'):
+        # Running on Render - read from environment variables
+        creds_data = json.loads(os.environ.get('GOOGLE_CREDENTIALS'))
+        token_data = json.loads(os.environ.get('GOOGLE_TOKEN'))
 
+        with open('credentials.json', 'w') as f:
+            json.dump(creds_data, f)
+        with open('token.json', 'w') as f:
+            json.dump(token_data, f)
+
+    creds = None
     if os.path.exists('token.json'):
         creds = Credentials.from_authorized_user_file('token.json', SCOPES)
 
@@ -25,16 +31,13 @@ def get_gmail_service():
         else:
             flow = InstalledAppFlow.from_client_secrets_file('credentials.json', SCOPES)
             creds = flow.run_local_server(port=0)
-
-        with open('token.json', 'w') as token:
-            token.write(creds.to_json())
+        with open('token.json', 'w') as f:
+            f.write(creds.to_json())
 
     return build('gmail', 'v1', credentials=creds)
 
 
 def extract_pro_number(text):
-    # This searches the email text for a PRO number
-    # Most carriers format it as 9-12 digits, sometimes with dashes
     patterns = [
         r'PRO[#:\s]+([0-9\-]{8,15})',
         r'Pro[#:\s]+([0-9\-]{8,15})',
@@ -49,8 +52,6 @@ def extract_pro_number(text):
 
 
 def extract_carrier(text, subject):
-    # This figures out which carrier sent the email
-    # We check the email text and subject line for carrier names
     combined = (text + ' ' + subject).lower()
     if 'xpo' in combined:
         return 'XPO'
@@ -66,8 +67,6 @@ def extract_carrier(text, subject):
 
 
 def read_new_emails(service):
-    # This checks the inbox for unread emails
-    # and pulls out the claim info from each one
     print("Checking inbox for new damage notifications...")
 
     results = service.users().messages().list(
@@ -85,19 +84,16 @@ def read_new_emails(service):
     claims = []
 
     for msg in messages:
-        # Get the full email
         full_msg = service.users().messages().get(
             userId='me',
             id=msg['id'],
             format='full'
         ).execute()
 
-        # Pull out subject line
         headers = full_msg['payload']['headers']
         subject = next((h['value'] for h in headers if h['name'] == 'Subject'), '')
         sender = next((h['value'] for h in headers if h['name'] == 'From'), '')
 
-        # Pull out the email body text
         body = ''
         payload = full_msg['payload']
 
@@ -111,7 +107,6 @@ def read_new_emails(service):
             data = payload['body'].get('data', '')
             body = base64.urlsafe_b64decode(data).decode('utf-8', errors='ignore')
 
-        # Extract the info we need
         pro_number = extract_pro_number(body + ' ' + subject)
         carrier = extract_carrier(body, subject)
 
@@ -133,7 +128,6 @@ def read_new_emails(service):
     return claims
 
 
-# This runs when you execute the file directly
 if __name__ == '__main__':
     service = get_gmail_service()
     claims = read_new_emails(service)
