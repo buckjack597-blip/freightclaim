@@ -1,0 +1,29 @@
+claimant
+address
+address 2
+date filed
+reference number
+email
+claim amount
+name
+shipper name
+consignee name
+BOL number
+freight bill number
+shipper address
+consignee address
+BOL date
+freight bill date
+item info 1
+item info 2
+item info 3
+item info 4
+weight 1
+weight 2
+weight 3
+weight 4
+loss
+damage
+new
+not new
+Signature Field 1
