@@ -53,18 +53,44 @@ def extract_pro_number(text):
 
 def extract_carrier(text, subject):
     combined = (text + ' ' + subject).lower()
+
     if 'xpo' in combined:
         return 'XPO'
     elif 'estes' in combined:
         return 'Estes'
-    elif 'fedex' in combined:
+    elif 'fedex' in combined or 'fed ex' in combined:
         return 'FedEx Freight'
     elif 'old dominion' in combined or 'odfl' in combined:
         return 'Old Dominion'
     elif 'r+l' in combined or 'rlcarriers' in combined:
         return 'R+L Carriers'
+    elif 'ups' in combined or 'united parcel' in combined:
+        return 'UPS Freight'
+    elif 'usps' in combined or 'postal service' in combined:
+        return 'USPS'
+    elif 'saia' in combined:
+        return 'Saia'
+    elif 'abf' in combined or 'arcbest' in combined:
+        return 'ABF Freight'
+    elif 'southeastern' in combined or 'sefl' in combined:
+        return 'Southeastern Freight'
+    elif 'forward air' in combined:
+        return 'Forward Air'
+    elif 'ward' in combined or 'wardtransport' in combined:
+        return 'Ward Transport'
+    elif 'amazon' in combined or 'amzl' in combined:
+        return 'Amazon Freight'
+    elif 'holland' in combined:
+        return 'Holland'
+    elif 'new penn' in combined:
+        return 'New Penn'
+    elif 'pitt ohio' in combined or 'pittohio' in combined:
+        return 'Pitt Ohio'
+    elif 'averitt' in combined:
+        return 'Averitt'
+    elif 'dayton' in combined:
+        return 'Dayton Freight'
     return 'Unknown'
-
 
 def read_new_emails(service):
     print("Checking inbox for new damage notifications...")

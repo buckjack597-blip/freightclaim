@@ -1,207 +1,128 @@
-import pdfrw
+import os
 from datetime import datetime
+from reportlab.pdfgen import canvas
+from reportlab.lib.pagesizes import letter
+import pdfrw
+import io
 
-# Each carrier has a different PDF form with different field names
-# This maps our data to the correct field name in each carrier's PDF
-CARRIER_FIELD_MAPS = {
-    'XPO': {
-        'pro_number':     'PRO_Number',
-        'claim_amount':   'Claim_Amount',
-        'delivery_date':  'Delivery_Date',
-        'shipper_name':   'Shipper_Name',
-        'consignee_name': 'Consignee_Name',
-        'description':    'Damage_Description',
-        'contact_name':   'Contact_Name',
-        'contact_phone':  'Contact_Phone',
-        'contact_email':  'Contact_Email',
-    },
-    'Estes': {
-    'pro_number':       'freight bill number',
-    'claim_amount':     'claim amount',
-    'delivery_date':    'freight bill date',
-    'shipper_name':     'shipper name',
-    'consignee_name':   'consignee name',
-    'description':      'item info 1',
-    'contact_name':     'claimant',
-    'contact_phone':    'reference number',
-    'contact_email':    'email',
-    'bol_number':       'BOL number',
-    'shipper_address':  'shipper address',
-    'consignee_address':'consignee address',
-    'bol_date':         'BOL date',
-    'filed_date':       'date filed',
-},
-    'FedEx Freight': {
-        'pro_number':     'tracking_number',
-        'claim_amount':   'claim_amount',
-        'delivery_date':  'delivery_date',
-        'shipper_name':   'shipper_name',
-        'consignee_name': 'consignee_name',
-        'description':    'damage_description',
-        'contact_name':   'contact_name',
-        'contact_phone':  'contact_phone',
-        'contact_email':  'contact_email',
-    },
-    'Old Dominion': {
-        'pro_number':     'PRO',
-        'claim_amount':   'Amount',
-        'delivery_date':  'Date',
-        'shipper_name':   'Shipper',
-        'consignee_name': 'Consignee',
-        'description':    'Description',
-        'contact_name':   'Name',
-        'contact_phone':  'Phone',
-        'contact_email':  'Email',
-    },
-    'R+L Carriers': {
-        'pro_number':     'pro_no',
-        'claim_amount':   'amount',
-        'delivery_date':  'del_date',
-        'shipper_name':   'shipper',
-        'consignee_name': 'consignee',
-        'description':    'description',
-        'contact_name':   'name',
-        'contact_phone':  'phone',
-        'contact_email':  'email',
-    }
-}
-
-# Where to email completed claims for each carrier
 CARRIER_CLAIM_EMAILS = {
-    'XPO':           'claims@xpo.com',
+    'XPO':           'ltlccg@xpo.com',
     'Estes':         'claims@estes-express.com',
     'FedEx Freight': 'freight.claims@fedex.com',
     'Old Dominion':  'claims@odfl.com',
     'R+L Carriers':  'claims@rlcarriers.com',
 }
 
-ANNOTATION_KEY = '/V'
-SUBTYPE_KEY    = '/Subtype'
-WIDGET         = '/Widget'
+# These are the X,Y coordinates on the Estes form
+# where each piece of text gets drawn
+# X = distance from left, Y = distance from bottom
+ESTES_COORDINATES = {
+    'contact_name':     (230, 683),
+    'filed_date':       (780, 683),
+    'shipper_address':  (230, 651),
+    'contact_email':    (780, 651),
+    'claim_amount':     (460, 619),
+    'shipper_name':     (310, 575),
+    'consignee_name':   (760, 557),
+    'bol_number':       (310, 540),
+    'pro_number':       (760, 522),
+    'bol_date':         (310, 505),
+    'delivery_date':    (760, 505),
+    'description':      (310, 453),
+    'contact_phone':    (780, 668),
+}
 
-def fill_pdf(template_path, output_path, carrier, claim_data):
-    # This opens a blank carrier PDF and fills in all the fields
-    # template_path = the blank PDF form
-    # output_path   = where to save the filled PDF
-    # carrier       = which carrier so we use the right field names
-    # claim_data    = dictionary of all the claim info
+def fill_pdf_overlay(template_path, output_path, coordinates, claim_data):
+    print(f"Filling PDF using overlay method...")
 
-    print(f"Filling PDF for {carrier} claim...")
-    print(f"Template: {template_path}")
+    # Step 1 - create a new PDF with just the text overlaid
+    packet = io.BytesIO()
+    c = canvas.Canvas(packet, pagesize=letter)
+    c.setFont('Helvetica', 9)
 
+    for data_key, (x, y) in coordinates.items():
+        value = claim_data.get(data_key, '')
+        if value:
+            c.drawString(x, y, str(value))
+            print(f"  Drew '{data_key}' = '{value}' at ({x}, {y})")
+
+    c.save()
+    packet.seek(0)
+
+    # Step 2 - merge the text overlay onto the original PDF
+    overlay = pdfrw.PdfReader(packet)
     template = pdfrw.PdfReader(template_path)
-    field_map = CARRIER_FIELD_MAPS.get(carrier, {})
 
-    # Loop through every page of the PDF
-    for page in template.pages:
-        annotations = page.get('/Annots')
-        if not annotations:
-            continue
+    writer = pdfrw.PdfWriter()
+    for i, page in enumerate(template.pages):
+        if i == 0 and overlay.pages:
+            merger = pdfrw.PageMerge(page)
+            merger.add(overlay.pages[0]).render()
+        writer.addpage(page)
 
-        # Loop through every field on the page
-        for annotation in annotations:
-            if annotation.get(SUBTYPE_KEY) == WIDGET:
-                field_name = annotation.get('/T')
-                if not field_name:
-                    continue
-
-                # Clean up the field name
-                field_name = str(field_name).strip('()')
-
-                # Find which of our data matches this field
-                for our_key, carrier_field in field_map.items():
-                    if carrier_field == field_name:
-                        value = claim_data.get(our_key, '')
-                        if value:
-                            annotation.update(
-                                pdfrw.PdfDict(
-                                    V=str(value),
-                                    AP=''
-                                )
-                            )
-                            print(f"  Filled field '{field_name}' with '{value}'")
-
-    # Save the filled PDF
-    pdfrw.PdfWriter().write(output_path, template)
-    print(f"Saved filled PDF to: {output_path}")
+    writer.write(output_path)
+    print(f"Saved to: {output_path}")
     return output_path
 
 
-def inspect_pdf_fields(pdf_path):
-    # This is a helper tool - run it on a carrier PDF
-    # to see ALL the field names inside it
-    # You need this to build the field maps above accurately
-    print(f"Fields found in {pdf_path}:")
-    print("---")
-
-    template = pdfrw.PdfReader(pdf_path)
-    fields_found = []
-
-    for page in template.pages:
-        annotations = page.get('/Annots')
-        if not annotations:
-            continue
-        for annotation in annotations:
-            if annotation.get(SUBTYPE_KEY) == WIDGET:
-                field_name = annotation.get('/T')
-                if field_name:
-                    clean_name = str(field_name).strip('()')
-                    fields_found.append(clean_name)
-                    print(f"  Field: {clean_name}")
-
-    if not fields_found:
-        print("No fillable fields found - PDF may not be a form")
-
-    return fields_found
-
-
 def generate_claim_packet(claim_data, carrier, template_folder='pdf_templates'):
-    # This is the main function you call
-    # It finds the right template and fills it out
     carrier_safe = carrier.replace(' ', '_').replace('+', 'plus')
     template_path = f"{template_folder}/{carrier_safe}_claim_form.pdf"
-    
+
     timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
     pro = claim_data.get('pro_number', 'UNKNOWN')
     output_path = f"filled_claims/{carrier_safe}_{pro}_{timestamp}.pdf"
 
-    # Make sure output folder exists
-    import os
     os.makedirs('filled_claims', exist_ok=True)
     os.makedirs(template_folder, exist_ok=True)
 
     if not os.path.exists(template_path):
         print(f"Template not found: {template_path}")
-        print(f"Download the {carrier} claim form PDF and save it there.")
         return None
 
-    return fill_pdf(template_path, output_path, carrier, claim_data)
+    if carrier == 'Estes':
+        return fill_pdf_overlay(
+            template_path,
+            output_path,
+            ESTES_COORDINATES,
+            claim_data
+        )
+
+    print(f"No template configured for {carrier} yet")
+    return None
+
+
+def inspect_pdf_fields(pdf_path):
+    import pypdf
+    reader = pypdf.PdfReader(pdf_path)
+    fields = reader.get_fields()
+    if not fields:
+        print("No fillable fields found")
+        return []
+    field_names = []
+    for name, field in fields.items():
+        print(f"  Field: {name}")
+        field_names.append(name)
+    return field_names
 
 
 if __name__ == '__main__':
-    # Test data - same fake claim we used before
-    test_claim = {
-        'pro_number':     '123456789',
-        'claim_amount':   '450.00',
-        'delivery_date':  '2026-04-18',
-        'shipper_name':   'ABC Manufacturer',
-        'consignee_name': 'Your Customer 3PL',
-        'description':    'Visible damage to 3 boxes on pallet. Corner crush and puncture on box 2.',
-        'contact_name':   'Jack Smith',
-        'contact_phone':  '555-123-4567',
-        'contact_email':  'claims.freightclaim@gmail.com',
+    test = {
+        'pro_number':       '123456789',
+        'claim_amount':     '450.00',
+        'delivery_date':    '2026-04-18',
+        'shipper_name':     'ABC Manufacturer',
+        'consignee_name':   'Test 3PL Company',
+        'description':      'Visible damage to 3 boxes. Corner crush on pallet.',
+        'contact_name':     'Jack Smith',
+        'contact_phone':    '555-123-4567',
+        'contact_email':    'claims.freightclaim@gmail.com',
+        'bol_number':       'BOL-987654',
+        'shipper_address':  '123 Main St Dallas TX 75001',
+        'consignee_address':'456 Warehouse Blvd Dallas TX 75002',
+        'bol_date':         '2026-04-15',
+        'filed_date':       '2026-04-18'
     }
 
-    print("FreightClaim PDF Filler")
-    print("======================")
-    print(f"Carrier claim emails:")
-    for carrier, email in CARRIER_CLAIM_EMAILS.items():
-        print(f"  {carrier}: {email}")
-
-    print("\nTo fill a real PDF:")
-    print("1. Download the XPO claim form from xpo.com")
-    print("2. Save it to pdf_templates/XPO_claim_form.pdf")
-    print("3. Run: python pdf_filler.py")
-    print("\nTo inspect field names in any PDF:")
-    print("  from pdf_filler import inspect_pdf_fields")
-    print("  inspect_pdf_fields('your_form.pdf')")
+    result = generate_claim_packet(test, 'Estes')
+    print("Output:", result)

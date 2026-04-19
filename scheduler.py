@@ -15,11 +15,22 @@ CHECK_INTERVAL = 600
 
 # Carrier claim email addresses
 CARRIER_EMAILS = {
-    'XPO':           'claims@xpo.com',
-    'Estes':         'claims@estes-express.com',
-    'FedEx Freight': 'freight.claims@fedex.com',
-    'Old Dominion':  'claims@odfl.com',
-    'R+L Carriers':  'claims@rlcarriers.com',
+    'XPO':                  'ltlccg@xpo.com',
+    'Estes':                'claims@estes-express.com',
+    'FedEx Freight':        'freight.claims@fedex.com',
+    'Old Dominion':         'claims@odfl.com',
+    'R+L Carriers':         'claims@rlcarriers.com',
+    'UPS Freight':          'freight.claims@ups.com',
+    'Saia':                 'claims@saia.com',
+    'ABF Freight':          'claims@abf.com',
+    'Southeastern Freight': 'claims@sefl.com',
+    'Forward Air':          'claims@forwardair.com',
+    'Amazon Freight':       'freight-claims@amazon.com',
+    'Pitt Ohio':            'claims@pittohio.com',
+    'Averitt':              'claims@averittexpress.com',
+    'Dayton Freight':       'claims@daytonfreight.com',
+    'Holland':              'claims@hollandregional.com',
+    'New Penn':             'claims@newpenn.com',
 }
 
 def send_email(service, to, subject, body):
