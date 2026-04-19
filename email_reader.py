@@ -13,12 +13,9 @@ SCOPES = [
 ]
 
 def get_gmail_service():
-    # Check if running on Render or locally
     if os.environ.get('GOOGLE_CREDENTIALS'):
-        # Running on Render - read from environment variables
         creds_data = json.loads(os.environ.get('GOOGLE_CREDENTIALS'))
         token_data = json.loads(os.environ.get('GOOGLE_TOKEN'))
-
         with open('credentials.json', 'w') as f:
             json.dump(creds_data, f)
         with open('token.json', 'w') as f:
@@ -42,10 +39,10 @@ def get_gmail_service():
 
 def extract_pro_number(text):
     patterns = [
-        r'PRO[#:\s]+([0-9\-]{8,15})',
-        r'Pro[#:\s]+([0-9\-]{8,15})',
-        r'PRO Number[:\s]+([0-9\-]{8,15})',
-        r'Tracking[#:\s]+([0-9\-]{8,15})',
+        r'PRO Number[:\s]+([0-9]{5,15})',
+        r'PRO[#:\s]+([0-9]{5,15})',
+        r'Pro[#:\s]+([0-9]{5,15})',
+        r'Tracking[#:\s]+([0-9]{5,15})',
     ]
     for pattern in patterns:
         match = re.search(pattern, text, re.IGNORECASE)
@@ -56,7 +53,6 @@ def extract_pro_number(text):
 
 def extract_carrier(text, subject):
     combined = (text + ' ' + subject).lower()
-
     if 'xpo' in combined:
         return 'XPO'
     elif 'estes' in combined:
@@ -79,8 +75,6 @@ def extract_carrier(text, subject):
         return 'Southeastern Freight'
     elif 'forward air' in combined:
         return 'Forward Air'
-    elif 'ward' in combined or 'wardtransport' in combined:
-        return 'Ward Transport'
     elif 'amazon' in combined or 'amzl' in combined:
         return 'Amazon Freight'
     elif 'holland' in combined:
@@ -95,13 +89,14 @@ def extract_carrier(text, subject):
         return 'Dayton Freight'
     return 'Unknown'
 
+
 def read_new_emails(service):
     print("Checking inbox for new damage notifications...")
 
     results = service.users().messages().list(
         userId='me',
-        labelIds=['INBOX'],
-        q='subject:FWD OR subject:Fwd OR subject:PRO'
+        q='to:claims.freightclaim@gmail.com',
+        maxResults=20
     ).execute()
 
     messages = results.get('messages', [])
@@ -123,6 +118,12 @@ def read_new_emails(service):
         subject = next((h['value'] for h in headers if h['name'] == 'Subject'), '')
         sender = next((h['value'] for h in headers if h['name'] == 'From'), '')
 
+        # Skip emails from our own system or Google
+        if 'claims.freightclaim@gmail.com' in sender:
+            continue
+        if 'noreply' in sender or 'google.com' in sender:
+            continue
+
         body = ''
         payload = full_msg['payload']
 
@@ -130,11 +131,13 @@ def read_new_emails(service):
             for part in payload['parts']:
                 if part['mimeType'] == 'text/plain':
                     data = part['body'].get('data', '')
-                    body = base64.urlsafe_b64decode(data).decode('utf-8', errors='ignore')
-                    break
+                    if data:
+                        body = base64.urlsafe_b64decode(data).decode('utf-8', errors='ignore')
+                        break
         elif 'body' in payload:
             data = payload['body'].get('data', '')
-            body = base64.urlsafe_b64decode(data).decode('utf-8', errors='ignore')
+            if data:
+                body = base64.urlsafe_b64decode(data).decode('utf-8', errors='ignore')
 
         pro_number = extract_pro_number(body + ' ' + subject)
         carrier = extract_carrier(body, subject)
