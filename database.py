@@ -10,6 +10,7 @@ def create_tables():
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS claims (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
+            customer_name TEXT,
             pro_number TEXT,
             carrier TEXT,
             delivery_date TEXT,

@@ -165,7 +165,12 @@ def check_followups(gmail_service):
 
 
 def process_new_emails(gmail_service):
-    # Reads new emails, saves claims, looks up docs in Drive
+    import sqlite3
+    from datetime import datetime
+    from email.mime.text import MIMEText
+    from email.mime.multipart import MIMEMultipart
+    import base64
+
     claims = read_new_emails(gmail_service)
 
     if not claims:
@@ -173,37 +178,84 @@ def process_new_emails(gmail_service):
         return
 
     for claim in claims:
-        if not claim['pro_number']:
-            print(f"Skipping - no PRO number in: {claim['subject']}")
+        pro = claim.get('pro_number')
+        carrier = claim.get('carrier', 'Unknown')
+
+        if not pro:
+            print(f"SKIP - no PRO number in: {claim['subject']}")
+            continue
+
+        # Check if already filed
+        conn = sqlite3.connect('freightclaim.db')
+        cursor = conn.cursor()
+        cursor.execute('SELECT id FROM claims WHERE pro_number = ?', (pro,))
+        exists = cursor.fetchone()
+        conn.close()
+
+        if exists:
+            print(f"SKIP - already filed: PRO {pro}")
             continue
 
         # Save to database
-        claim_id = save_claim(claim)
-        print(f"New claim saved: PRO {claim['pro_number']} | {claim['carrier']}")
+        conn = sqlite3.connect('freightclaim.db')
+        cursor = conn.cursor()
+        cursor.execute('''
+            INSERT INTO claims (
+                pro_number, carrier, status,
+                source_email_subject, source_email_sender,
+                filed_date, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ''', (
+            pro,
+            carrier,
+            'Filed',
+            claim.get('subject'),
+            claim.get('sender'),
+            datetime.now().strftime('%Y-%m-%d'),
+            datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        ))
+        conn.commit()
+        conn.close()
+        print(f"Saved: PRO {pro} | {carrier}")
 
-        # Look up documents in Google Drive
-        docs = find_all_docs_for_claim(claim['pro_number'])
+        # Look up BOL in Google Drive
+        docs = find_all_docs_for_claim(pro)
         if docs:
-            conn = sqlite3.connect('freightclaim.db')
-            cursor = conn.cursor()
-            cursor.execute('''
-                UPDATE claims SET
-                    bol_file = ?,
-                    pod_file = ?,
-                    invoice_file = ?,
-                    status = 'Ready to File'
-                WHERE id = ?
-            ''', (
-                docs.get('bol', ''),
-                docs.get('pod', ''),
-                docs.get('invoice', ''),
-                claim_id
-            ))
-            conn.commit()
-            conn.close()
-            print(f"Documents found and linked for PRO {claim['pro_number']}")
+            print(f"Found docs: {docs}")
+
+        # Send claim email to carrier
+        carrier_email = CARRIER_EMAILS.get(carrier)
+        if carrier_email:
+            message = MIMEMultipart()
+            message['to'] = carrier_email
+            message['subject'] = f"Freight Damage Claim - PRO {pro}"
+            body = f"""Dear {carrier} Claims Department,
+
+Please process this freight damage claim:
+
+PRO Number: {pro}
+Carrier: {carrier}
+Date Filed: {datetime.now().strftime('%Y-%m-%d')}
+Description: Damage noted on delivery.
+
+Please confirm receipt and provide a claim number.
+
+FreightClaim Recovery
+claims.freightclaim@gmail.com
+"""
+            message.attach(MIMEText(body, 'plain'))
+            raw = base64.urlsafe_b64encode(
+                message.as_bytes()
+            ).decode('utf-8')
+
+            gmail_service.users().messages().send(
+                userId='me',
+                body={'raw': raw}
+            ).execute()
+
+            print(f">>> CLAIM EMAIL SENT TO: {carrier_email}")
         else:
-            print(f"No Drive docs found for PRO {claim['pro_number']} - status: Needs Docs")
+            print(f"No email address for carrier: {carrier}")
 
 
 def run_forever():

@@ -50,15 +50,16 @@ def pro_already_filed(pro_number):
     conn.close()
     return result is not None
 
-def save_to_db(claim):
+def save_to_db(claim, customer_name='Default Customer'):
     conn = sqlite3.connect('freightclaim.db')
     cursor = conn.cursor()
     cursor.execute('''
         INSERT INTO claims (
-            pro_number, carrier, status,
+            customer_name, pro_number, carrier, status,
             source_email_subject, source_email_sender, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
     ''', (
+        customer_name,
         claim.get('pro_number'),
         claim.get('carrier'),
         'Filed',
