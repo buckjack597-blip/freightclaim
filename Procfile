@@ -1,1 +1,1 @@
-worker: python scheduler.py
+worker: python start.py
