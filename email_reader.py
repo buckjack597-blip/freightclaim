@@ -7,7 +7,10 @@ from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 
-SCOPES = ['https://www.googleapis.com/auth/gmail.modify']
+SCOPES = [
+    'https://www.googleapis.com/auth/gmail.modify',
+    'https://www.googleapis.com/auth/drive.readonly'
+]
 
 def get_gmail_service():
     # Check if running on Render or locally
@@ -98,7 +101,7 @@ def read_new_emails(service):
     results = service.users().messages().list(
         userId='me',
         labelIds=['INBOX'],
-        q='is:unread'
+        q='subject:FWD OR subject:Fwd OR subject:PRO'
     ).execute()
 
     messages = results.get('messages', [])
